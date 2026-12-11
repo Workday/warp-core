@@ -51,10 +51,10 @@ $ ./gradlew clean scalafix
 
 
 ## Publishing
-We use the `maven-publish` gradle plugin.
-https://docs.gradle.org/current/userguide/publishing_maven.html
+We use the `maven-publish` gradle plugin to stage artifacts and the [JReleaser gradle plugin](https://jreleaser.org/guide/latest/tools/jreleaser-gradle.html)
+to sign them and upload them to the [Central Publisher Portal](https://central.sonatype.com).
 
-Please use the included `publish.sh` for uploading artifacts. This script handles some subtle interaction between
+Please use the included `publish.sh` for publishing. This script handles some subtle interaction between
 creating repo tags and scala multiversion plugin.
 
 Example usage:
@@ -63,26 +63,85 @@ Example usage:
 ```
 
 Will increment minor version component and publish a snapshot (eg 2.3.0-SNAPSHOT) to local maven repo.
+Signing and credentials are not required for a local publish.
 
-To publish to sonatype, the invocation would be something like:
+To publish a release to Maven Central, the invocation would be something like:
 ```
-./publish.sh candidate minor sonatype
+./publish.sh final minor sonatype
+```
+or `candidate` instead of `final` for a release candidate. Final and candidate releases must be run from a clone of the
+canonical `Workday/warp-core` repo, since the script creates and pushes a repo tag.
+
+To publish a snapshot (eg 7.6.0-SNAPSHOT) to the Central Portal snapshots repo:
+```
+./publish.sh snapshot minor sonatype
+```
+Snapshot publishing must be enabled for the `com.workday.warp` namespace in the Central Publisher Portal.
+`devSnapshot` releases can only be published locally.
+
+### Prerequisites
+
+The gatling plugin fails on newer JDKs (eg JDK 25). Use JDK 17, which matches the project's `sourceCompatibility`:
+```
+export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 ```
 
-To publish to sonatype, you'll need to configure your sonatype and signing credentials as project properties:
+You'll need:
+  - A Central Publisher Portal account with access to the `com.workday.warp` namespace, and a
+    [user token](https://central.sonatype.org/publish/generate-portal-token/). The token username and password are
+    generated values, not your login or the token's display name.
+  - A [GPG signing key](https://central.sonatype.org/publish/requirements/gpg/) whose public key is published to a
+    keyserver such as `keyserver.ubuntu.com` or `keys.openpgp.org`. Central rejects artifacts signed by expired keys
+    or keys it can't find.
 
-[create sonatype jira account](https://issues.sonatype.org/secure/Signup!default.jspa)
+### Credentials
 
-[create pgp keys](https://central.sonatype.org/pages/working-with-pgp-signatures.html)
+JReleaser reads credentials from environment variables, or from `~/.jreleaser/config.properties` using the same names:
 ```
-signing.keyId=BEEF
-signing.password=abc123
-signing.secretKeyRingFile=/full/path/to/secring.gpg
-
-sonatypeUsername=jean-luc.picard
-sonatypePassword=makeItSoNumberOne
+JRELEASER_GPG_PUBLIC_KEY=<armored public key>
+JRELEASER_GPG_SECRET_KEY=<armored secret key>
+JRELEASER_GPG_PASSPHRASE=<key passphrase>
+JRELEASER_MAVENCENTRAL_USERNAME=<token username>
+JRELEASER_MAVENCENTRAL_PASSWORD=<token password>
+JRELEASER_NEXUS2_USERNAME=<token username>
+JRELEASER_NEXUS2_PASSWORD=<token password>
 ```
-Signing is not required for a local publish.
+The `NEXUS2` values are used for snapshots, and are the same Central Portal token as the `MAVENCENTRAL` values.
+
+For example, in your shell:
+```
+export JRELEASER_GPG_PUBLIC_KEY="$(gpg --armor --export <key id>)"
+export JRELEASER_GPG_SECRET_KEY="$(gpg --armor --export-secret-keys <key id>)"
+```
+
+In `config.properties` each armored key must be on a single line, with a literal `\n` between lines of the key.
+That file holds secrets in plain text, so make sure only you can read it (`chmod 600`).
+
+### Release process
+
+For final and candidate releases to sonatype, `publish.sh`:
+  1. creates and pushes the repo tag for the release
+  2. runs `publish` for all scala versions, which stages artifacts in each module's `build_<scala version>/staging-deploy` directory
+  3. runs `jReleaserDeploy`, which signs the staged artifacts and uploads them to the Central Publisher Portal
+
+Snapshots to sonatype follow the same steps without creating a repo tag. Snapshots are uploaded directly to the
+snapshots repo, so they don't need to be published in the Central Publisher Portal UI.
+
+To check your credentials and the staged artifacts without uploading anything, run a dry run after staging:
+```
+./gradlew :warp-core:publish
+./gradlew :warp-core:jreleaserDeploy --dryrun
+```
+
+By default the upload uses `JRELEASER_MAVENCENTRAL_STAGE=upload`, which uploads the deployments but does not release
+them. To finish the release, sign in to the Central Publisher Portal and go to Publish → Deployments. Wait for each
+deployment (one per module and scala version) to reach `VALIDATED`, check its contents, then click Publish.
+Published releases cannot be removed or overwritten. Artifacts usually appear on `repo1.maven.org` within about 30
+minutes, and in search results within a few hours.
+
+Release versions are inferred from repo tags reachable from the current commit (see [Versioning](#versioning)). If
+release candidate tags were created on a branch that was later squash-merged, those tags won't be reachable from
+master, so the next candidate version will collide with an existing tag.
 
 ## Scala Multiversion
 We use [gradle-scala-multiversion-plugin](https://github.com/ADTRAN/gradle-scala-multiversion-plugin)
@@ -118,8 +177,8 @@ There are 4 types of releases we support:
   - devSnapshot (includes some extra information in the version, including branch name and commit hash)
   - snapshot
   
-Artifacts with type `snapshot` or `devSnapshot` are published to sonatype snapshots repo, 
-while `final` and `candidate` artifacts are published to sonatype releases repo.
+Artifacts with type `snapshot` are published to the Central Portal snapshots repo, `devSnapshot` artifacts are only
+published locally, and `final` and `candidate` artifacts are published to Maven Central.
 
 Please use the included `publish.sh` script for publishing, as that script handles interaction between creating repo tags
 and scala multiversion. We don't want to create multiple tags during a release process and incorrectly publish some artifacts
