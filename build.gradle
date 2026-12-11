@@ -4,6 +4,7 @@ buildscript {
     apply from: file("${rootDir}/versionInfo.gradle")
 
     repositories {
+        mavenLocal()
         gradlePluginPortal()
         mavenCentral()
         maven {
