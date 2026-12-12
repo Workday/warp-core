@@ -94,6 +94,12 @@ elif [[ $RELEASE_TYPE = 'devSnapshot' || $RELEASE_TYPE == 'snapshot' ]]
 then
   echo "publishing $REPOSITORY artifacts for $RELEASE_SCOPE $RELEASE_TYPE release. repo tag will not be created."
   ./gradlew -Prelease.scope=$RELEASE_SCOPE -PallScalaVersions clean $RELEASE_TYPE $PUBLISH_TASK
+  if [[ $REPOSITORY = 'sonatype' ]]
+  then
+    echo "uploading staged snapshot artifacts"
+    # release.stage keeps the same SNAPSHOT version without rerunning the snapshot task's build
+    ./gradlew -Prelease.scope=$RELEASE_SCOPE -Prelease.stage=SNAPSHOT -PallScalaVersions jReleaserDeploy --stacktrace
+  fi
 else
   echo "$RELEASE_TYPE is not a valid release type"
   exit 1
