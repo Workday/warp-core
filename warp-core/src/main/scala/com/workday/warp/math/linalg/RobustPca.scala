@@ -108,7 +108,7 @@ class RobustPca(val data: RealMatrix,
     *
     * @param lowRankEstimate current estimate of low-rank component.
     * @param sparseEstimate current estimate of sparse component.
-    * @return a tuple containing an updated sparse [[RealMatrix]] and a penalized l1-norm [[Double]].
+    * @return a tuple containing an updated error [[RealMatrix]] and a squared l2-norm [[Double]].
     */
   private[this] def estimateError(lowRankEstimate: RealMatrix, sparseEstimate: RealMatrix): (RealMatrix, Double) = {
     val error: RealMatrix = this.data - lowRankEstimate - sparseEstimate
